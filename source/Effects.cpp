@@ -61,6 +61,29 @@ inline uint32_t slotBits( float slot )
 /// M at slot N hash identically and the sparkle falls into diagonal lines.
 constexpr uint32_t kOdd = 2654435761u;//= mirrored
 
+/// A time slot counted from zero across every wrap, so the wrap is only the
+/// next slot: the random sequence never repeats, and Fire Flicker's `slot + 1`
+/// on the last slot of a wrap is the first slot of the next. `perCycle` slots
+/// to a cycle, and kWrap * perCycle is a whole number for every caller.
+inline uint32_t slotAt( float t, float epoch, float perCycle )
+{
+	//= mirrored
+	return static_cast< uint32_t >( static_cast< int32_t >( epoch ) ) * static_cast< uint32_t >( kWrap * perCycle )
+	       + slotBits( std::floor( t * perCycle ) );
+}
+
+/// Cycles at `rate` for a rate of the lamp's own, carried across the wraps.
+/// Every wrap adds kWrap * rate cycles, and only its fractional part matters
+/// to a periodic effect, so the wraps before this one add `epoch` of those
+/// fractions. Continuous at a wrap -- the last frame of one and the first of
+/// the next differ by a whole number of cycles -- and, at epoch 0, the same
+/// arithmetic as `t * rate`.
+inline float cyclesAt( float t, float epoch, float rate )
+{
+	//= mirrored
+	return fract( epoch * fract( kWrap * rate ) ) + t * rate;
+}
+
 const char* const kNames[] = {
 	"Solid",
 	"Gradient",
@@ -112,7 +135,7 @@ const char* EffectName( Effect effect )
 	return kNames[ index ];
 }
 
-Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, float spread )
+Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float epoch, float intensity, float spread )
 {
 	//Where this bulb sits in the palette before the effect has an opinion.
 	//Every effect that has nothing particular to say about colour returns this,
@@ -175,7 +198,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 	{
 		//= mirrored
 		const float waves = 1.0f + std::floor( intensity * 5.0f );
-		return Bulb { base, 0.5f + 0.5f * std::sin( kTau * ( s * waves - t ) ) };
+		return Bulb { base, 0.5f + 0.5f * std::sin( kTau * fract( s * waves - t ) ) };
 	}
 
 	case Effect::Comet:
@@ -198,7 +221,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		const float behind = fract( head - s );
 		const float tail   = 0.04f + 0.40f * intensity;
 		const float body   = std::exp( -behind / tail );
-		const float grain  = Hash01( bulb * kOdd ^ slotBits( std::floor( t * 12.0f ) ) );
+		const float grain  = Hash01( bulb * kOdd ^ slotAt( t, epoch, 12.0f ) );
 		const float bite   = clamp01( behind / tail );
 		return Bulb { base, body * mix( 1.0f, grain, bite ) };
 	}
@@ -235,7 +258,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		//= mirrored
 		const float r         = Hash01( bulb );
 		const float rate      = 0.4f + r * 0.9f;
-		const float v         = 0.5f + 0.5f * std::sin( kTau * ( t * rate + r ) );
+		const float v         = 0.5f + 0.5f * std::sin( kTau * fract( cyclesAt( t, epoch, rate ) + r ) );
 		const float threshold = 1.0f - std::min( std::max( intensity, 0.02f ), 0.98f );
 		return Bulb { base + r, smoothstep( threshold, 1.0f, v ) };
 	}
@@ -243,7 +266,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 	case Effect::Sparkle:
 	{
 		//= mirrored
-		const uint32_t slot    = slotBits( std::floor( t * 8.0f ) );
+		const uint32_t slot    = slotAt( t, epoch, 8.0f );
 		const float pick       = Hash01( bulb * kOdd ^ slot );
 		const float density    = 0.02f + intensity * 0.35f;
 		const float decay      = std::exp( -fract( t * 8.0f ) * 4.0f );
@@ -255,7 +278,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		//Sparkle over a lit strip rather than over darkness. This is the one
 		//that reads as a tree that already had lights on it.
 		//= mirrored
-		const uint32_t slot = slotBits( std::floor( t * 8.0f ) );
+		const uint32_t slot = slotAt( t, epoch, 8.0f );
 		const float pick    = Hash01( bulb * kOdd ^ slot );
 		const float density = 0.02f + intensity * 0.30f;
 		const float decay   = std::exp( -fract( t * 8.0f ) * 5.0f );
@@ -269,8 +292,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		//slot, smoothstepped between. Interpolating rather than switching is
 		//the difference between a fire and a fault.
 		//= mirrored
-		const float slotF   = std::floor( t * 6.0f );
-		const uint32_t slot = slotBits( slotF );
+		const uint32_t slot = slotAt( t, epoch, 6.0f );
 		const float a       = Hash01( bulb * kOdd ^ slot );
 		const float b       = Hash01( bulb * kOdd ^ ( slot + 1u ) );
 		const float n       = mix( a, b, smoothstep( 0.0f, 1.0f, fract( t * 6.0f ) ) );
@@ -285,7 +307,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		//Squared, because a plain sine reads as a fade. A breath spends longer
 		//at the bottom of its travel than at the top.
 		//= mirrored
-		const float v = 0.5f + 0.5f * std::sin( kTau * t );
+		const float v = 0.5f + 0.5f * std::sin( kTau * fract( t ) );
 		return Bulb { base, 0.08f + 0.92f * v * v };
 	}
 
@@ -311,8 +333,8 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		//Colour and brightness undulate on periods that do not divide into one
 		//another, so the strip drifts and never visibly repeats.
 		//= mirrored
-		const float position = base + 0.30f * std::sin( kTau * ( s * 1.7f - t * 0.6f ) ) + t * 0.25f;
-		const float bright   = 0.55f + 0.45f * std::sin( kTau * ( s * 2.3f + t * 0.4f ) );
+		const float position = base + 0.30f * std::sin( kTau * fract( s * 1.7f - t * 0.6f ) ) + t * 0.25f;
+		const float bright   = 0.55f + 0.45f * std::sin( kTau * fract( s * 2.3f + t * 0.4f ) );
 		return Bulb { position, bright };
 	}
 
@@ -324,7 +346,7 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 		//= mirrored
 		const float r      = Hash01( bulb );
 		const float g      = Hash01( bulb ^ 0x51ED2701u );
-		const float ph     = fract( t * ( 0.12f + r * 0.20f ) + r );
+		const float ph     = fract( cyclesAt( t, epoch, 0.12f + r * 0.20f ) + r );
 		const float v      = smoothstep( 0.0f, 0.18f, ph ) * ( 1.0f - smoothstep( 0.32f, 0.62f, ph ) );
 		const float taking = g < ( 0.10f + intensity * 0.85f ) ? 1.0f : 0.0f;
 		return Bulb { base + r * 0.35f, v * taking };
@@ -335,6 +357,34 @@ Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, 
 	}
 
 	return Bulb {};
+}
+
+ShaderClock SplitPhase( double phase )
+{
+	const double wrap = static_cast< double >( kWrap );
+	double wraps      = std::floor( phase / wrap );
+	double rest       = phase - wraps * wrap;
+
+	//The division can round either way, leaving the remainder a hair outside
+	//0..kWrap. And a remainder a hair under kWrap rounds to kWrap itself as a
+	//float, which is the next wrap's zero. Both go back where they belong.
+	if( rest < 0.0 )
+	{
+		rest += wrap;
+		wraps -= 1.0;
+	}
+	if( static_cast< float >( rest ) >= kWrap )
+	{
+		rest = 0.0;
+		wraps += 1.0;
+	}
+
+	ShaderClock clock;
+	clock.time = static_cast< float >( rest );
+	//Past 2^24 wraps a float cannot count them, so it rolls over there: at
+	//Speed 4 in Beat sync, about thirteen years in.
+	clock.epoch = static_cast< float >( std::fmod( wraps, 16777216.0 ) );
+	return clock;
 }
 
 } // namespace tinsel

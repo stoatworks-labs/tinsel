@@ -15,6 +15,7 @@
         tinseltest --out /tmp/frame.png     a picture, on a test card
         tinseltest --list                   every parameter and its default
         tinseltest --effects                GLSL against C++, every effect
+        tinseltest --late                   smooth at Resolume's clock, across a wrap
         tinseltest --palettes /tmp/p.png    the palette table, as a picture
         tinseltest --card /tmp/card.png     the test card on its own
         tinseltest --pipe                   raw frames in, raw frames out
@@ -77,16 +78,21 @@ namespace
 /// is set to catch is a *drifted constant* -- a tail length of 0.45 against
 /// 0.40, a rate of 6 against 8 -- which misses by percent, not by 1e-6.
 ///
-/// Measured rather than guessed: across all 527,100 comparisons the largest
-/// honest disagreement on this machine (M4 Max, macOS 26.4) is 3.45e-5, in
-/// Chase at t=41 -- a smoothstep whose argument has lost a few bits to the size
-/// of the time value. So this sits an order of magnitude above the observed
-/// noise and three orders below any drift worth calling a bug.
+/// Measured rather than guessed. Until 1.0.8 the times stopped at 41 and the
+/// largest honest disagreement on this machine (M4 Max, macOS 26.4) was
+/// 3.45e-5, in Chase. 1.0.8 wraps the time at kWrap, so the check now runs up
+/// to 99.937 as well, and at three wraps of epoch; across all 1,807,200
+/// comparisons the largest is 3.7e-4, in Twinkle at Intensity 0 just short of
+/// the wrap. Not a defect: the GPU fuses `t * rate + r` into one rounding where
+/// the C++ does two, which near 100 is a few millionths of a cycle, and at
+/// Intensity 0 Twinkle's threshold is a smoothstep 0.02 wide that multiplies
+/// it by 75. So this sits a little under three times the observed noise, and
+/// still fifty times below the smallest drifted constant worth calling a bug.
 ///
 /// It is deliberately *not* loose enough to swallow a wrong branch. The one
 /// real defect this has caught so far -- Theater Chase computing its lamp index
 /// with a float mod -- showed up as a difference of exactly 1.0.
-constexpr float kEffectTolerance = 5e-4f;
+constexpr float kEffectTolerance = 1e-3f;
 
 //---------------------------------------------------------------------------
 // A PNG writer. zlib ships with the OS, so this is a few chunk headers and a
@@ -478,53 +484,113 @@ bool applySetting( Tinsel& plugin, const std::string& assignment, std::string& e
 //---------------------------------------------------------------------------
 // --effects
 //---------------------------------------------------------------------------
-int runEffectCheck()
+/// The GLSL effect library on one row of lamps: a pixel per lamp, its two
+/// outputs read straight back as floats. Shared by --effects and --late, so
+/// both are looking at the text the light pass runs.
+struct EffectProbe
 {
-	std::string error;
-	const GLuint program = buildProbeProgram( error );
-	if( program == 0 )
-	{
-		std::fprintf( stderr, "the probe shader would not build:\n%s\n", error.c_str() );
-		return 1;
-	}
-
 	//The lamp count is deliberately not round. A power of two would let a
 	//quantisation bug in `s` land on exact binary fractions on both sides and
 	//cancel out; 251 is prime and every lamp coordinate is a repeating
 	//fraction.
-	constexpr int kBulbs = 251;
+	static constexpr int kBulbs = 251;
 
-	GLuint texture = 0;
-	glGenTextures( 1, &texture );
-	glBindTexture( GL_TEXTURE_2D, texture );
-	glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA32F, kBulbs, 1, 0, GL_RGBA, GL_FLOAT, nullptr );
-	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
-	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-	glBindTexture( GL_TEXTURE_2D, 0 );
+	GLuint program = 0, texture = 0, fbo = 0, vao = 0, vbo = 0;
+	std::vector< float > readback = std::vector< float >( static_cast< size_t >( kBulbs ) * 4 );
 
-	const GLuint fbo = makeFramebuffer( texture );
-	if( glCheckFramebufferStatus( GL_FRAMEBUFFER ) != GL_FRAMEBUFFER_COMPLETE )
+	bool Init( std::string& error )
 	{
-		std::fprintf( stderr, "could not make a float target for the probe\n" );
-		return 1;
+		program = buildProbeProgram( error );
+		if( program == 0 )
+		{
+			error = "the probe shader would not build:\n" + error;
+			return false;
+		}
+
+		glGenTextures( 1, &texture );
+		glBindTexture( GL_TEXTURE_2D, texture );
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA32F, kBulbs, 1, 0, GL_RGBA, GL_FLOAT, nullptr );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+
+		fbo = makeFramebuffer( texture );
+		if( glCheckFramebufferStatus( GL_FRAMEBUFFER ) != GL_FRAMEBUFFER_COMPLETE )
+		{
+			error = "could not make a float target for the probe";
+			return false;
+		}
+
+		//A full-screen triangle, which needs no index buffer and no UVs.
+		glGenVertexArrays( 1, &vao );
+		glBindVertexArray( vao );
+		const float triangle[] = { -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f };
+		glGenBuffers( 1, &vbo );
+		glBindBuffer( GL_ARRAY_BUFFER, vbo );
+		glBufferData( GL_ARRAY_BUFFER, sizeof( triangle ), triangle, GL_STATIC_DRAW );
+		glEnableVertexAttribArray( 0 );
+		glVertexAttribPointer( 0, 2, GL_FLOAT, GL_FALSE, 0, nullptr );
+		return true;
 	}
 
-	//A full-screen triangle, which needs no index buffer and no UVs.
-	GLuint vao = 0, vbo = 0;
-	glGenVertexArrays( 1, &vao );
-	glBindVertexArray( vao );
-	const float triangle[] = { -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f };
-	glGenBuffers( 1, &vbo );
-	glBindBuffer( GL_ARRAY_BUFFER, vbo );
-	glBufferData( GL_ARRAY_BUFFER, sizeof( triangle ), triangle, GL_STATIC_DRAW );
-	glEnableVertexAttribArray( 0 );
-	glVertexAttribPointer( 0, 2, GL_FLOAT, GL_FALSE, 0, nullptr );
+	void Run( int effect, float t, float epoch, float intensity, float spread )
+	{
+		glUseProgram( program );
+		glBindFramebuffer( GL_FRAMEBUFFER, fbo );
+		glBindVertexArray( vao );
+		glViewport( 0, 0, kBulbs, 1 );
+
+		glUniform1f( glGetUniformLocation( program, "EffectIndex" ), static_cast< float >( effect ) );
+		glUniform1f( glGetUniformLocation( program, "BulbCount" ), static_cast< float >( kBulbs ) );
+		glUniform1f( glGetUniformLocation( program, "TimeValue" ), t );
+		glUniform1f( glGetUniformLocation( program, "EpochValue" ), epoch );
+		glUniform1f( glGetUniformLocation( program, "Intensity" ), intensity );
+		glUniform1f( glGetUniformLocation( program, "Spread" ), spread );
+
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+		glClear( GL_COLOR_BUFFER_BIT );
+		glDrawArrays( GL_TRIANGLES, 0, 3 );
+
+		glReadPixels( 0, 0, kBulbs, 1, GL_RGBA, GL_FLOAT, readback.data() );
+	}
+
+	float Position( int bulb ) const { return readback[ static_cast< size_t >( bulb ) * 4 + 0 ]; }
+	float Brightness( int bulb ) const { return readback[ static_cast< size_t >( bulb ) * 4 + 1 ]; }
+
+	~EffectProbe()
+	{
+		glDeleteBuffers( 1, &vbo );
+		glDeleteVertexArrays( 1, &vao );
+		glDeleteFramebuffers( 1, &fbo );
+		glDeleteTextures( 1, &texture );
+		glDeleteProgram( program );
+	}
+};
+
+//---------------------------------------------------------------------------
+int runEffectCheck()
+{
+	EffectProbe probe;
+	std::string error;
+	if( !probe.Init( error ) )
+	{
+		std::fprintf( stderr, "%s\n", error.c_str() );
+		return 1;
+	}
+	constexpr int kBulbs = EffectProbe::kBulbs;
 
 	//Times, intensities and spreads chosen to land away from every effect's
 	//own boundaries as well as on them: 0 is the cold start, 0.5 and 1.0 sit
-	//exactly on a wipe's turnover and a strobe's edge, and the rest are
-	//arbitrary. An effect that only agrees at nice numbers is not agreeing.
-	const float times[]       = { 0.0f, 0.137f, 0.5f, 1.0f, 2.718f, 7.391f, 41.0f };
+	//exactly on a wipe's turnover and a strobe's edge, 99.937 is just short of
+	//the wrap, and the rest are arbitrary. An effect that only agrees at nice
+	//numbers is not agreeing.
+	//
+	//The epochs are wraps of kWrap before the time: none, one, and roughly
+	//where Arena's clock puts Beat sync. Only the effects that count slots or
+	//run a rate per lamp read them, and those are the ones that have to agree
+	//about them.
+	const float times[]       = { 0.0f, 0.137f, 0.5f, 1.0f, 2.718f, 7.391f, 41.0f, 99.937f };
+	const float epochs[]      = { 0.0f, 1.0f, 1762.0f };
 	const float intensities[] = { 0.0f, 0.23f, 0.5f, 0.77f, 1.0f };
 	const float spreads[]     = { 0.25f, 1.0f, 3.7f };
 
@@ -533,78 +599,59 @@ int runEffectCheck()
 	float worst      = 0.0f;
 	std::string worstWhere;
 
-	std::vector< float > readback( static_cast< size_t >( kBulbs ) * 4 );
-
-	glUseProgram( program );
-	glBindFramebuffer( GL_FRAMEBUFFER, fbo );
-	glViewport( 0, 0, kBulbs, 1 );
-
 	for( int e = 0; e < static_cast< int >( Effect::Count ); ++e )
 	{
-		for( float t : times )
+		for( float epoch : epochs )
 		{
-			for( float intensity : intensities )
+			for( float t : times )
 			{
-				for( float spread : spreads )
+				for( float intensity : intensities )
 				{
-					glUniform1f( glGetUniformLocation( program, "EffectIndex" ), static_cast< float >( e ) );
-					glUniform1f( glGetUniformLocation( program, "BulbCount" ), static_cast< float >( kBulbs ) );
-					glUniform1f( glGetUniformLocation( program, "TimeValue" ), t );
-					glUniform1f( glGetUniformLocation( program, "Intensity" ), intensity );
-					glUniform1f( glGetUniformLocation( program, "Spread" ), spread );
-
-					glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-					glClear( GL_COLOR_BUFFER_BIT );
-					glDrawArrays( GL_TRIANGLES, 0, 3 );
-
-					glReadPixels( 0, 0, kBulbs, 1, GL_RGBA, GL_FLOAT, readback.data() );
-
-					for( int bulb = 0; bulb < kBulbs; ++bulb )
+					for( float spread : spreads )
 					{
-						const float s = ( static_cast< float >( bulb ) + 0.5f ) / static_cast< float >( kBulbs );
-						const Bulb expected = Evaluate( static_cast< Effect >( e ), s,
-						                                static_cast< uint32_t >( bulb ), t, intensity, spread );
+						probe.Run( e, t, epoch, intensity, spread );
 
-						const float gotPosition   = readback[ static_cast< size_t >( bulb ) * 4 + 0 ];
-						const float gotBrightness = readback[ static_cast< size_t >( bulb ) * 4 + 1 ];
-
-						const float dp = std::fabs( gotPosition - expected.position );
-						const float db = std::fabs( gotBrightness - expected.brightness );
-						const float d  = std::max( dp, db );
-
-						++checks;
-						if( d > worst )
+						for( int bulb = 0; bulb < kBulbs; ++bulb )
 						{
-							worst = d;
-							char where[ 256 ];
-							std::snprintf( where, sizeof( where ),
-							               "%s lamp %d t=%g intensity=%g spread=%g",
-							               EffectName( static_cast< Effect >( e ) ), bulb, t, intensity, spread );
-							worstWhere = where;
-						}
+							const float s = ( static_cast< float >( bulb ) + 0.5f ) / static_cast< float >( kBulbs );
+							const Bulb expected = Evaluate( static_cast< Effect >( e ), s,
+							                                static_cast< uint32_t >( bulb ), t, epoch, intensity, spread );
 
-						if( d <= kEffectTolerance )
-							continue;
+							const float gotPosition   = probe.Position( bulb );
+							const float gotBrightness = probe.Brightness( bulb );
 
-						++disagreements;
-						if( disagreements <= 12 )
-						{
-							std::printf( "  %-16s lamp %3d t=%-8g i=%-5g sp=%-5g  "
-							             "position %.6f vs %.6f   brightness %.6f vs %.6f\n",
-							             EffectName( static_cast< Effect >( e ) ), bulb, t, intensity, spread,
-							             gotPosition, expected.position, gotBrightness, expected.brightness );
+							const float dp = std::fabs( gotPosition - expected.position );
+							const float db = std::fabs( gotBrightness - expected.brightness );
+							const float d  = std::max( dp, db );
+
+							++checks;
+							if( d > worst )
+							{
+								worst = d;
+								char where[ 256 ];
+								std::snprintf( where, sizeof( where ),
+								               "%s lamp %d t=%g epoch=%g intensity=%g spread=%g",
+								               EffectName( static_cast< Effect >( e ) ), bulb, t, epoch, intensity, spread );
+								worstWhere = where;
+							}
+
+							if( d <= kEffectTolerance )
+								continue;
+
+							++disagreements;
+							if( disagreements <= 12 )
+							{
+								std::printf( "  %-16s lamp %3d t=%-8g e=%-5g i=%-5g sp=%-5g  "
+								             "position %.6f vs %.6f   brightness %.6f vs %.6f\n",
+								             EffectName( static_cast< Effect >( e ) ), bulb, t, epoch, intensity, spread,
+								             gotPosition, expected.position, gotBrightness, expected.brightness );
+							}
 						}
 					}
 				}
 			}
 		}
 	}
-
-	glDeleteBuffers( 1, &vbo );
-	glDeleteVertexArrays( 1, &vao );
-	glDeleteFramebuffers( 1, &fbo );
-	glDeleteTextures( 1, &texture );
-	glDeleteProgram( program );
 
 	std::printf( "\n%d effects, %d comparisons, %d disagreements past %g\n",
 	             static_cast< int >( Effect::Count ), checks, disagreements, kEffectTolerance );
@@ -741,6 +788,309 @@ int runBench( Tinsel& plugin, int frames, double fps )
 }
 
 //---------------------------------------------------------------------------
+// --late
+//---------------------------------------------------------------------------
+
+/**
+    The patterns still run smoothly when the host's clock is big.
+
+    Resolume's clock is not small: Arena 7.29 on macOS reported 88,113 s a
+    minute after it launched, which in Beat sync is 176,000 beats, and a float
+    there moves in steps of 1/64 of a beat. 1.0.7 handed the shader that float.
+    Nothing offline saw it, because this harness's clock starts at zero.
+
+    The plugin itself is driven, through its own clock and its own Beat sync,
+    for 40 frames at 60 fps from four starts: early and late at Speed 1, and
+    early and late at Speed 4. The late ones are Arena's measured clock and ten
+    days, and each is placed so the phase crosses a wrap of kWrap mid-run. Then:
+
+    1. **The clock it hands the light pass.** Time inside 0..kWrap, and the
+       wraps and the time together are the phase it is keeping in double.
+    2. **The effects that only depend on the time.** Fourteen of the twenty
+       repeat every 20 cycles, so on the GPU each frame must match the same
+       effect given the phase reduced in double to 0..20. Lamps more than 2e-3
+       out are counted; at most 0.1% may be, for a frame that lands on a hard
+       edge.
+    3. **The effects with a period of their own.** Twinkle, Fire Flicker and
+       Fairy Lights cannot be reduced that way, but they are continuous: the
+       largest change any lamp makes in one frame, late, must be within a
+       quarter of what it is early. A seam at the wrap is a jump of up to a
+       whole lamp. That this can see one is proven on the way, by dropping
+       the wraps from the same clocks: at Speed 1 the same lamps must then
+       jump. (At Speed 4 a frame already moves a flicker most of the way, so
+       a seam is no bigger than the motion and is only reported.)
+
+    `--late-negative` hands the shader the raw phase, as 1.0.7 did. It must
+    fail (exit 0 if it does, 1 if it passes).
+*/
+struct LateStart
+{
+	const char* name;
+	double seconds;    //the host's clock at the first frame
+	float speedParam;  //0.25 is Speed 1, 1.0 is Speed 4
+	int baseline;      //which start this one is compared with in part 3, or -1
+};
+
+struct LateFrames
+{
+	std::vector< double > phase;
+	std::vector< ShaderClock > clock;
+};
+
+LateFrames driveLate( const LateStart& start, bool negative, int frames, double fps )
+{
+	constexpr int kSize = 64;
+	Tinsel plugin;
+	plugin.SetRawClockForTest( negative );
+	plugin.SetFloatParameter( Tinsel::PT_SYNC, 1.0f );//Beat
+	plugin.SetFloatParameter( Tinsel::PT_SPEED, start.speedParam );
+
+	FFGLViewportStruct viewport = {};
+	viewport.width  = kSize;
+	viewport.height = kSize;
+	plugin.InitGL( &viewport );
+
+	const std::vector< unsigned char > card = buildCard( kSize, kSize );
+	const GLuint sourceTexture = makeTexture( kSize, kSize, card.data() );
+	const GLuint outputTexture = makeTexture( kSize, kSize, nullptr );
+	const GLuint outputFBO     = makeFramebuffer( outputTexture );
+
+	FFGLTextureStruct inputStruct = {};
+	inputStruct.Width = inputStruct.HardwareWidth = kSize;
+	inputStruct.Height = inputStruct.HardwareHeight = kSize;
+	inputStruct.Handle                              = sourceTexture;
+	FFGLTextureStruct* inputs[ 1 ]                  = { &inputStruct };
+
+	ProcessOpenGLStruct process = {};
+	process.numInputTextures    = 1;
+	process.inputTextures       = inputs;
+	process.HostFBO             = outputFBO;
+
+	LateFrames out;
+	for( int frame = 0; frame < frames; ++frame )
+	{
+		driveClock( plugin, start.seconds + static_cast< double >( frame ) / fps );
+		glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+		glViewport( 0, 0, kSize, kSize );
+		plugin.ProcessOpenGL( &process );
+		out.phase.push_back( plugin.PhaseForTest() );
+		out.clock.push_back( plugin.LastClockForTest() );
+	}
+
+	plugin.DeInitGL();
+	glDeleteFramebuffers( 1, &outputFBO );
+	glDeleteTextures( 1, &outputTexture );
+	glDeleteTextures( 1, &sourceTexture );
+	return out;
+}
+
+/// The largest change any lamp's brightness makes from one frame to the next.
+float largestStep( EffectProbe& probe, int effect, float intensity, const std::vector< ShaderClock >& clocks )
+{
+	std::vector< float > previous( EffectProbe::kBulbs, 0.0f );
+	float largest = 0.0f;
+	for( size_t frame = 0; frame < clocks.size(); ++frame )
+	{
+		probe.Run( effect, clocks[ frame ].time, clocks[ frame ].epoch, intensity, 1.0f );
+		for( int bulb = 0; bulb < EffectProbe::kBulbs; ++bulb )
+		{
+			const float b = probe.Brightness( bulb );
+			if( frame > 0 )
+				largest = std::max( largest, std::fabs( b - previous[ static_cast< size_t >( bulb ) ] ) );
+			previous[ static_cast< size_t >( bulb ) ] = b;
+		}
+	}
+	return largest;
+}
+
+int runLateCheck( bool negative )
+{
+	EffectProbe probe;
+	std::string error;
+	if( !probe.Init( error ) )
+	{
+		std::fprintf( stderr, "%s\n", error.c_str() );
+		return 1;
+	}
+
+	constexpr int kFrames  = 40;
+	constexpr double kFps  = 60.0;
+	//Beat sync on the harness's 120 BPM transport: two cycles a second at
+	//Speed 1. The starts are a little off the frame grid on purpose, so no
+	//frame lands exactly on a Theater Chase step, where which side of it a
+	//float rounds to is a coin toss in both the plugin and the reference.
+	const LateStart starts[] = {
+		{ "1 s, Speed 1", 1.0013, 0.25f, -1 },
+		{ "Arena 7.29's clock, Speed 1", 88149.7513, 0.25f, 0 },//phase 176,299.5: wraps at frame 15
+		{ "1 s, Speed 4", 1.0013, 1.0f, -1 },
+		{ "ten days, Speed 4", 863999.9013, 1.0f, 2 },//phase 6,911,999.2: wraps at frame 6
+	};
+	constexpr int kStarts = static_cast< int >( sizeof( starts ) / sizeof( starts[ 0 ] ) );
+
+	//The early starts run longer, as the baseline for part 3: Fairy Lights
+	//moves a lamp at most 0.3 of a cycle in 40 frames at Speed 1, so a short
+	//window only finds the steepest step if some lamp happens to be there.
+	constexpr int kBaselineFrames = 900;
+	std::vector< LateFrames > runs;
+	for( const LateStart& start : starts )
+		runs.push_back( driveLate( start, negative, start.baseline < 0 ? kBaselineFrames : kFrames, kFps ) );
+
+	int failures = 0;
+
+	//1. The clock.
+	for( int r = 0; r < kStarts; ++r )
+	{
+		double worst = 0.0;
+		bool outside = false;
+		int wraps    = 0;
+		for( int frame = 0; frame < static_cast< int >( runs[ r ].clock.size() ); ++frame )
+		{
+			const ShaderClock& c = runs[ r ].clock[ frame ];
+			if( c.time < 0.0f || c.time >= kWrap )
+				outside = true;
+			worst = std::max( worst, std::fabs( static_cast< double >( c.epoch ) * kWrap + c.time - runs[ r ].phase[ frame ] ) );
+			if( frame > 0 && c.epoch != runs[ r ].clock[ frame - 1 ].epoch )
+				++wraps;
+		}
+		const bool ok = !outside && worst <= 1e-4;
+		std::printf( "late  clock    %-28s phase %.1f..%.1f, %d wrap(s), time %s 0..%g, off the phase by %.2g  %s\n",
+		             starts[ r ].name, runs[ r ].phase.front(), runs[ r ].phase.back(), wraps,
+		             outside ? "OUTSIDE" : "inside", kWrap, worst, ok ? "ok" : "FAIL" );
+		if( !ok )
+			++failures;
+	}
+
+	//2. The effects that repeat every 20 cycles, against the phase reduced in
+	//double.
+	const Effect periodic[] = {
+		Effect::Solid, Effect::Gradient, Effect::Rainbow, Effect::ColourLoop, Effect::Chase,
+		Effect::TheaterChase, Effect::Running, Effect::Comet, Effect::Larson, Effect::Wipe,
+		Effect::Breathe, Effect::Strobe, Effect::Dissolve, Effect::Colorwaves,
+	};
+	const float intensities[] = { 0.23f, 0.77f };
+	std::vector< float > reference( EffectProbe::kBulbs * 2 );
+	for( int r = 0; r < kStarts; ++r )
+	{
+		int checks = 0, out = 0;
+		float worst = 0.0f;
+		const char* worstEffect = "";
+		for( Effect effect : periodic )
+		{
+			for( float intensity : intensities )
+			{
+				for( int frame = 0; frame < kFrames; ++frame )
+				{
+					const float reduced = static_cast< float >( std::fmod( runs[ r ].phase[ frame ], 20.0 ) );
+					probe.Run( static_cast< int >( effect ), reduced, 0.0f, intensity, 1.0f );
+					for( int bulb = 0; bulb < EffectProbe::kBulbs; ++bulb )
+					{
+						reference[ bulb * 2 ]     = probe.Position( bulb );
+						reference[ bulb * 2 + 1 ] = probe.Brightness( bulb );
+					}
+
+					const ShaderClock& c = runs[ r ].clock[ frame ];
+					probe.Run( static_cast< int >( effect ), c.time, c.epoch, intensity, 1.0f );
+					for( int bulb = 0; bulb < EffectProbe::kBulbs; ++bulb )
+					{
+						//Position is a place in a palette that wraps, so it is
+						//compared round the wrap.
+						const float dp0 = std::fabs( probe.Position( bulb ) - reference[ bulb * 2 ] );
+						const float dp1 = dp0 - std::floor( dp0 );
+						const float dp  = std::min( dp1, 1.0f - dp1 );
+						const float db  = std::fabs( probe.Brightness( bulb ) - reference[ bulb * 2 + 1 ] );
+						const float d   = std::max( dp, db );
+						++checks;
+						if( d > 2e-3f )
+							++out;
+						if( d > worst )
+						{
+							worst       = d;
+							worstEffect = EffectName( effect );
+						}
+					}
+				}
+			}
+		}
+		const bool ok = out <= checks / 1000;
+		std::printf( "late  timing   %-28s %d of %d lamps out by more than 2e-3 (worst %.3g, %s)  %s\n",
+		             starts[ r ].name, out, checks, worst, worstEffect, ok ? "ok" : "FAIL" );
+		if( !ok )
+			++failures;
+	}
+
+	//3. The effects with a period of their own: no lamp jumps, late, further
+	//than it moves early.
+	const Effect continuous[] = { Effect::Twinkle, Effect::FireFlicker, Effect::Fairy };
+	const float stepIntensities[] = { 0.5f, 1.0f };
+	int seamsSeen = 0, seamsLooked = 0;
+	for( int r = 0; r < kStarts; ++r )
+	{
+		if( starts[ r ].baseline < 0 )
+			continue;
+		const LateFrames& early = runs[ starts[ r ].baseline ];
+
+		std::vector< ShaderClock > noWraps = runs[ r ].clock;
+		for( ShaderClock& c : noWraps )
+			c.epoch = 0.0f;
+
+		for( Effect effect : continuous )
+		{
+			for( float intensity : stepIntensities )
+			{
+				const float before = largestStep( probe, static_cast< int >( effect ), intensity, early.clock );
+				const float after  = largestStep( probe, static_cast< int >( effect ), intensity, runs[ r ].clock );
+				const float bound  = 1.25f * before + 1e-3f;
+				const bool ok      = after <= bound;
+				//Without the wraps carried, the wrap is a seam, and this has
+				//to see it. Not on the raw clock, which never wraps at all.
+				//Only at Speed 1: at Speed 4 a frame is 0.8 of a Fire Flicker
+				//slot and most of a Twinkle, so a seam is no bigger a step
+				//than the motion itself and the largest step cannot tell.
+				float seam = 0.0f;
+				if( !negative )
+				{
+					seam = largestStep( probe, static_cast< int >( effect ), intensity, noWraps );
+					if( starts[ r ].speedParam < 0.5f )
+					{
+						++seamsLooked;
+						if( seam > bound )
+							++seamsSeen;
+					}
+				}
+				std::printf( "late  smooth   %-28s %-12s i=%-4g largest step %.4f, %.4f early",
+				             starts[ r ].name, EffectName( effect ), intensity, after, before );
+				if( !negative )
+					std::printf( ", %.4f with the wraps dropped", seam );
+				std::printf( "  %s\n", ok ? "ok" : "FAIL" );
+				if( !ok )
+					++failures;
+			}
+		}
+	}
+	if( !negative )
+	{
+		const bool ok = seamsSeen == seamsLooked;
+		std::printf( "late  seam     with the wraps dropped, %d of %d runs at Speed 1 jump at the wrap  %s\n",
+		             seamsSeen, seamsLooked, ok ? "ok: this check can see a seam" : "FAIL: this check cannot see a seam" );
+		if( !ok )
+			++failures;
+	}
+
+	if( negative )
+	{
+		if( failures )
+		{
+			std::printf( "late: the raw clock fails, as it must (%d failure(s))\n", failures );
+			return 0;
+		}
+		std::printf( "late: FAILED -- the raw clock passed, so this check cannot see the bug\n" );
+		return 1;
+	}
+	std::printf( "%s\n", failures == 0 ? "late: all ok" : "late: FAILURES" );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
 // --palettes
 //---------------------------------------------------------------------------
 int writePalettes( const std::string& path )
@@ -803,6 +1153,8 @@ void usage()
 		"  --list            print every parameter and its default, then exit\n"
 		"  --presets         every factory preset survives every host behaviour\n"
 		"  --effects         run the GLSL effect library against the C++ one\n"
+		"  --late            the patterns at Arena's clock and at ten days, across a wrap\n"
+		"  --late-negative   the same on the raw clock, as 1.0.7 had it: must fail\n"
 		"  --bench           time ProcessOpenGL at 720p through 4K\n"
 		"  --palettes PATH   write the palette table as a picture\n"
 		"  --pipe            raw RGBA frames on stdin, raw RGBA frames on stdout\n"
@@ -1044,6 +1396,8 @@ int main( int argc, char** argv )
 	float noise             = 0.0f;
 	bool wantList           = false;
 	bool wantEffects        = false;
+	bool wantLate           = false;
+	bool wantLateNegative   = false;
 	bool wantBench          = false;
 	bool wantPipe           = false;
 	std::vector< std::string > settings;
@@ -1084,6 +1438,10 @@ int main( int argc, char** argv )
 			wantList = true;
 		else if( argument == "--effects" )
 			wantEffects = true;
+		else if( argument == "--late" )
+			wantLate = true;
+		else if( argument == "--late-negative" )
+			wantLateNegative = true;
 		else if( argument == "--bench" )
 			wantBench = true;
 		else if( argument == "--pipe" )
@@ -1125,6 +1483,14 @@ int main( int argc, char** argv )
 	{
 		std::fprintf( stderr, "could not create an OpenGL context\n" );
 		return 1;
+	}
+
+	if( wantLate || wantLateNegative )
+	{
+		const int result = runLateCheck( wantLateNegative );
+		CGLSetCurrentContext( nullptr );
+		CGLDestroyContext( context );
+		return result;
 	}
 
 	if( wantEffects )

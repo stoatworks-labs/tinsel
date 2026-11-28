@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Effects.h"
 #include "PassBuffer.h"
 #include "Presets.h"
 #include "StoatworksAboutParams.h"
@@ -54,6 +55,12 @@ public:
 	/// a single frame is genuinely ambiguous, and an implicit unit is what let
 	/// the millisecond bug through in the first place.
 	void SetClockScaleForTest( double scale );
+
+	/// Clock test hooks: what the light pass was handed on the last frame,
+	/// and, for the negative test, hand it the raw phase as 1.0.7 did.
+	tinsel::ShaderClock LastClockForTest() const { return lastClock; }
+	double PhaseForTest() const { return phase; }
+	void SetRawClockForTest( bool raw ) { rawClockNegative = raw; }
 
 	Tinsel();
 
@@ -240,6 +247,8 @@ private:
 	double hostTime     = -1.0;
 	double lastHostTime = -1.0;
 	double phase        = 0.0;
+	tinsel::ShaderClock lastClock;
+	bool rawClockNegative = false;
 
 	//---------------------------------------------------------------------
 	// Host clock units.

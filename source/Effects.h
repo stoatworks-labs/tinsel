@@ -73,8 +73,12 @@ struct Bulb
                       from `s` upstream, and passed rather than recomputed so
                       there is one definition of which bulb this is.
     @param t          animation time in cycles: seconds already multiplied by
-                      the Speed control. An effect treats 1.0 as one period of
-                      whatever its period means.
+                      the Speed control, wrapped into 0..kWrap by SplitPhase.
+                      An effect treats 1.0 as one period of whatever its
+                      period means.
+    @param epoch      how many whole kWraps came before `t`. Only the effects
+                      with a period of their own -- random time slots, a rate
+                      per lamp -- need it; see SplitPhase.
     @param intensity  the effect's second knob, 0..1. What it means is the
                       effect's business -- tail length for Comet, how many
                       lamps are lit for Twinkle, duty cycle for Strobe.
@@ -83,7 +87,43 @@ struct Bulb
                       turning it up recolours a chase without changing where
                       the chase is.
 */
-Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float intensity, float spread );
+Bulb Evaluate( Effect effect, float s, uint32_t bulb, float t, float epoch, float intensity, float spread );
+
+/**
+    How often the time an effect is given starts again from zero, in cycles.
+
+    Resolume's clock is not small. Arena 7.29 on macOS reports 88,113 s a
+    minute after it starts, and in Beat sync that is 176,000 beats. A float
+    there moves in steps of 1/64 of a cycle: at 120 BPM and 60 fps a frame is
+    1/30 of a cycle, so every frame lands two or three steps on and the motion
+    lurches. After a week of uptime a step is longer than a frame and the
+    effect updates at 15 fps. So the phase stays in double on the CPU, and the
+    effect library is handed only what is left over after whole kWraps.
+
+    100 because every rate in the library takes a whole number of cycles in
+    100 -- 1, 0.5 (Larson, Wipe), 0.1 (Glitter), 0.6, 0.4 and 0.25
+    (Colorwaves) -- so those effects cannot tell when it wraps. The two with
+    a rate per lamp (Twinkle, Fairy Lights) carry the wraps forward through
+    `epoch`, and so do the random time slots (Meteor, Sparkle, Glitter, Fire
+    Flicker), so a wrap is just the next slot. Small, too: below 100 a float
+    is good to 8e-6 of a cycle.
+
+    The sines take one turn, `sin( kTau * fract( x ) )`, rather than the whole
+    of `x`: the same number, but a GPU's sin is only accurate near zero, and
+    100 cycles is 800 radians.
+*/
+constexpr float kWrap = 100.0f;//= mirrored
+
+/// The phase as the effect library takes it: `time` in 0..kWrap and the
+/// whole wraps before it. Exact for every phase a show will reach: `epoch` is
+/// a whole number held exactly in a float up to 2^24 wraps.
+struct ShaderClock
+{
+	float time  = 0.0f;
+	float epoch = 0.0f;
+};
+
+ShaderClock SplitPhase( double phase );
 
 /// PCG-style integer hash, exact in 32 bits and therefore reproducible between
 /// C++ and GLSL. The usual `fract(sin(x)*43758.5)` is not: it depends on the

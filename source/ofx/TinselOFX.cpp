@@ -796,7 +796,7 @@ private:
 
 		const double t = args.time;
 
-		const float seconds = float( t / framesPerSecond( *this, dstClip, srcClip ) );
+		const double seconds = t / framesPerSecond( *this, dstClip, srcClip );
 
 		//--- pass 1: copy ---------------------------------------------------
 		toPlane( src, premultiplied, setup.copy );
@@ -897,7 +897,9 @@ private:
 		const float bulbCount   = BulbCountFromParam( float( density->getValueAtTime( t ) ) );
 		const float bulbRadius  = BulbSizeFromParam( float( bulbSize->getValueAtTime( t ) ) );
 		const bool reversed     = reverse->getValueAtTime( t );
-		const float phase       = seconds * SpeedFromParam( float( speed->getValueAtTime( t ) ) );
+		//Wrapped the way the FFGL build wraps it, so a pattern on a long timeline
+		//runs as smoothly as it does at the start. See kWrap in Effects.h.
+		const ShaderClock clock = SplitPhase( seconds * SpeedFromParam( float( speed->getValueAtTime( t ) ) ) );
 		const float intensityV  = float( intensity->getValueAtTime( t ) );
 		const float spreadV     = SpreadFromParam( float( spread->getValueAtTime( t ) ) );
 		const float satV        = SaturationFromParam( float( saturation->getValueAtTime( t ) ) );
@@ -976,7 +978,7 @@ private:
 					if( layoutMode == 4 )
 						sBulb = Hash01( bulb );
 
-					const Bulb result = Evaluate( Effect( effectIndex ), sBulb, bulb, phase, intensityV, spreadV );
+					const Bulb result = Evaluate( Effect( effectIndex ), sBulb, bulb, clock.time, clock.epoch, intensityV, spreadV );
 
 					const float dCentre = std::abs( bulbF - cell - 0.5f ) / lampsPerPixel;
 					const float lamp    = 1.0f - smoothstepf( bulbRadius * 0.55f, bulbRadius, dCentre );

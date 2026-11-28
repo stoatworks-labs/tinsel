@@ -174,6 +174,24 @@ else
 	failures+=("effects")
 fi
 
+# Resolume's clock is tens of thousands of seconds, not the zero this harness
+# starts at, and 1.0.7 handed it to the shader as a float. --late drives the
+# plugin's own clock at Arena's measured time and at ten days, across a wrap;
+# the negative is the raw clock, and it has to fail or the check is blind.
+echo "== late: smooth at Resolume's clock"
+if ./build/tinseltest --late > /tmp/tinsel-late.txt 2>&1; then
+	tail -1 /tmp/tinsel-late.txt
+else
+	grep FAIL /tmp/tinsel-late.txt | head -6
+	failures+=("late")
+fi
+if ./build/tinseltest --late-negative > /tmp/tinsel-late-negative.txt 2>&1; then
+	tail -1 /tmp/tinsel-late-negative.txt
+else
+	tail -1 /tmp/tinsel-late-negative.txt
+	failures+=("late negative")
+fi
+
 echo
 echo "== palettes: the table bakes"
 if ./build/tinseltest --palettes /tmp/tinsel-palettes.png > /dev/null; then
@@ -190,6 +208,28 @@ else
 	echo "   *** dead controls, see /tmp/tinsel-sweep.txt"
 	tail -4 /tmp/tinsel-sweep.txt
 	failures+=("sweep")
+fi
+
+echo
+# presets/arena.json is generated from source/Presets.h, and the XML CMake
+# compiles in is built from it by stoatworks-backend/resolume-presets. Both must
+# be current. The kit lives outside this repo, so a machine without the backend
+# checkout skips that half.
+echo "== Arena presets: match the factory table and their XML"
+if python3 tools/arena_presets_table.py --check; then
+	:
+else
+	failures+=("arena presets table")
+fi
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ -f "$KIT" ]]; then
+	if python3 "$KIT" build . --check | tail -1; then
+		:
+	else
+		failures+=("arena presets XML")
+	fi
+else
+	echo "   skipped the XML: no preset kit at $KIT (set ARENA_PRESETS_KIT)"
 fi
 
 echo

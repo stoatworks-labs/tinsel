@@ -1,5 +1,6 @@
 #include "Tinsel.h"
 
+#include "ArenaPresets.h"
 #include "Controls.h"
 #include "Diag.h"
 #include "Effects.h"
@@ -338,6 +339,7 @@ Tinsel::Tinsel()
 	FFGLLog::LogToHost( "Created Tinsel effect" );
 
 	diag::init();
+	stoatworks::arena_presets::installBundled( &diag::info );
 }
 
 //---------------------------------------------------------------------------
@@ -691,7 +693,12 @@ FFResult Tinsel::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		lightShader.Set( "Reverse", params[ PT_REVERSE ] );
 
 		lightShader.Set( "EffectIndex", params[ PT_EFFECT ] );
-		lightShader.Set( "Time", static_cast< float >( phase ) );
+		//The phase stays in double and the shader gets what is left after whole
+		//wraps. Resolume's clock is in the tens of thousands of seconds, and a
+		//float of it moves in visible steps; see kWrap in Effects.h.
+		lastClock = rawClockNegative ? ShaderClock { static_cast< float >( phase ), 0.0f } : SplitPhase( phase );
+		lightShader.Set( "Time", lastClock.time );
+		lightShader.Set( "Epoch", lastClock.epoch );
 		lightShader.Set( "Intensity", params[ PT_INTENSITY ] );
 		lightShader.Set( "Spread", SpreadFromParam( params[ PT_SPREAD ] ) );
 

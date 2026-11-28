@@ -224,7 +224,8 @@ uniform float BulbSize;      //1.0 and over is a continuous rope
 uniform float Reverse;       //1 to run the strip the other way
 
 uniform float EffectIndex;
-uniform float Time;          //seconds, already multiplied by Speed
+uniform float Time;          //cycles: seconds times Speed, wrapped to 0..kWrap
+uniform float Epoch;         //the whole wraps before Time
 uniform float Intensity;
 uniform float Spread;
 
@@ -257,6 +258,7 @@ const int kPaletteSize = 256;
 const EFFECT_LIBRARY = `
 const float kTau = 6.283185307179586;             //= mirrored
 const uint kOdd = 2654435761u;                    //= mirrored
+const float kWrap = 100.0;                        //= mirrored -- see Effects.h
 
 //---------------------------------------------------------------------------
 // Randomness. Integer throughout, because this has to give the same answer as
@@ -283,10 +285,26 @@ uint slotBits( float slot )
 }
 
 //---------------------------------------------------------------------------
+// Time arrives wrapped to 0..kWrap, with the whole wraps before it in epoch:
+// the host's clock is too big for a float. See Effects.h.
+//---------------------------------------------------------------------------
+uint slotAt( float t, float epoch, float perCycle )
+{
+	//= mirrored -- counted from zero across every wrap
+	return uint( int( epoch ) ) * uint( kWrap * perCycle ) + slotBits( floor( t * perCycle ) );
+}
+
+float cyclesAt( float t, float epoch, float rate )
+{
+	//= mirrored -- a lamp's own rate, carried across the wraps
+	return fract( epoch * fract( kWrap * rate ) ) + t * rate;
+}
+
+//---------------------------------------------------------------------------
 // The effect library. Mirrored from Effects.cpp; see the header there.
 // Returns (palette position, brightness).
 //---------------------------------------------------------------------------
-vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float spread )
+vec2 evaluate( int effect, float s, uint bulb, float t, float epoch, float intensity, float spread )
 {
 	float base = s * spread;//= mirrored
 
@@ -328,7 +346,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 	{
 		//= mirrored
 		float waves = 1.0 + floor( intensity * 5.0 );
-		return vec2( base, 0.5 + 0.5 * sin( kTau * ( s * waves - t ) ) );
+		return vec2( base, 0.5 + 0.5 * sin( kTau * fract( s * waves - t ) ) );
 	}
 
 	if( effect == 7 )       //Comet
@@ -347,7 +365,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 		float behind = fract( head - s );
 		float tail = 0.04 + 0.40 * intensity;
 		float body = exp( -behind / tail );
-		float grain = Hash01( bulb * kOdd ^ slotBits( floor( t * 12.0 ) ) );
+		float grain = Hash01( bulb * kOdd ^ slotAt( t, epoch, 12.0 ) );
 		float bite = clamp( behind / tail, 0.0, 1.0 );
 		return vec2( base, body * mix( 1.0, grain, bite ) );
 	}
@@ -374,7 +392,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 		//= mirrored
 		float r = Hash01( bulb );
 		float rate = 0.4 + r * 0.9;
-		float v = 0.5 + 0.5 * sin( kTau * ( t * rate + r ) );
+		float v = 0.5 + 0.5 * sin( kTau * fract( cyclesAt( t, epoch, rate ) + r ) );
 		float threshold = 1.0 - clamp( intensity, 0.02, 0.98 );
 		return vec2( base + r, smoothstep( threshold, 1.0, v ) );
 	}
@@ -382,7 +400,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 	if( effect == 12 )      //Sparkle
 	{
 		//= mirrored
-		uint slot = slotBits( floor( t * 8.0 ) );
+		uint slot = slotAt( t, epoch, 8.0 );
 		float pick = Hash01( bulb * kOdd ^ slot );
 		float density = 0.02 + intensity * 0.35;
 		float decay = exp( -fract( t * 8.0 ) * 4.0 );
@@ -392,7 +410,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 	if( effect == 13 )      //Glitter
 	{
 		//= mirrored
-		uint slot = slotBits( floor( t * 8.0 ) );
+		uint slot = slotAt( t, epoch, 8.0 );
 		float pick = Hash01( bulb * kOdd ^ slot );
 		float density = 0.02 + intensity * 0.30;
 		float decay = exp( -fract( t * 8.0 ) * 5.0 );
@@ -403,8 +421,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 	if( effect == 14 )      //Fire Flicker
 	{
 		//= mirrored
-		float slotF = floor( t * 6.0 );
-		uint slot = slotBits( slotF );
+		uint slot = slotAt( t, epoch, 6.0 );
 		float a = Hash01( bulb * kOdd ^ slot );
 		float b = Hash01( bulb * kOdd ^ ( slot + 1u ) );
 		float n = mix( a, b, smoothstep( 0.0, 1.0, fract( t * 6.0 ) ) );
@@ -415,7 +432,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 	if( effect == 15 )      //Breathe
 	{
 		//= mirrored
-		float v = 0.5 + 0.5 * sin( kTau * t );
+		float v = 0.5 + 0.5 * sin( kTau * fract( t ) );
 		return vec2( base, 0.08 + 0.92 * v * v );
 	}
 
@@ -438,8 +455,8 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 	if( effect == 18 )      //Colorwaves
 	{
 		//= mirrored
-		float position = base + 0.30 * sin( kTau * ( s * 1.7 - t * 0.6 ) ) + t * 0.25;
-		float bright = 0.55 + 0.45 * sin( kTau * ( s * 2.3 + t * 0.4 ) );
+		float position = base + 0.30 * sin( kTau * fract( s * 1.7 - t * 0.6 ) ) + t * 0.25;
+		float bright = 0.55 + 0.45 * sin( kTau * fract( s * 2.3 + t * 0.4 ) );
 		return vec2( position, bright );
 	}
 
@@ -448,7 +465,7 @@ vec2 evaluate( int effect, float s, uint bulb, float t, float intensity, float s
 		//= mirrored
 		float r = Hash01( bulb );
 		float g = Hash01( bulb ^ 0x51ED2701u );
-		float ph = fract( t * ( 0.12 + r * 0.20 ) + r );
+		float ph = fract( cyclesAt( t, epoch, 0.12 + r * 0.20 ) + r );
 		float v = smoothstep( 0.0, 0.18, ph ) * ( 1.0 - smoothstep( 0.32, 0.62, ph ) );
 		float taking = g < ( 0.10 + intensity * 0.85 ) ? 1.0 : 0.0;
 		return vec2( base + r * 0.35, v * taking );
@@ -583,7 +600,7 @@ void main()
 	if( int( Layout + 0.5 ) == 4 )
 		sBulb = Hash01( bulb );
 
-	vec2 result = evaluate( int( EffectIndex + 0.5 ), sBulb, bulb, Time, Intensity, Spread );
+	vec2 result = evaluate( int( EffectIndex + 0.5 ), sBulb, bulb, Time, Epoch, Intensity, Spread );
 
 	//Audio: a per-lamp brightness gate from the host's FFT, laid along the
 	//strip's running order with the low frequencies at the start. Orthogonal
@@ -1045,6 +1062,27 @@ const PRESETS = Object.fromEntries(
 /// those into the pattern skipping forward by minutes.
 const MAX_FRAME_DELTA = 0.25;
 
+/**
+ * The phase as the effect library takes it: what is left after whole wraps of
+ * WRAP, and how many wraps came before. The plugin's host clock is in the tens
+ * of thousands of seconds, too big for a float; see kWrap in source/Effects.h.
+ * This page's clock starts at zero, so it only wraps after a long look.
+ */
+const WRAP = 100;
+function splitPhase(phase) {
+  let wraps = Math.floor(phase / WRAP);
+  let rest = phase - wraps * WRAP;
+  if (rest < 0) {
+    rest += WRAP;
+    wraps -= 1;
+  }
+  if (Math.fround(rest) >= WRAP) {
+    rest = 0;
+    wraps += 1;
+  }
+  return { time: rest, epoch: wraps % 16777216 };
+}
+
 /// The spectrum, all zeros. Resolume writes one bin per element from whatever
 /// audio is routed to the plugin; a browser page has no host FFT, and the
 /// plugin's own element defaults are zero for the same reason — nothing routed
@@ -1239,7 +1277,9 @@ class TinselRenderer {
     this.light.set('Reverse', params.get('reverse'));
 
     this.light.set('EffectIndex', params.option('pattern'));
-    this.light.set('Time', this.phase);
+    const clock = splitPhase(this.phase);
+    this.light.set('Time', clock.time);
+    this.light.set('Epoch', clock.epoch);
     this.light.set('Intensity', params.get('intensity'));
     this.light.set('Spread', spreadFromParam(params.get('spread')));
 
