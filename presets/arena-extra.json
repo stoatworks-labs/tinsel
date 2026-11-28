@@ -1,0 +1,15 @@
+{
+  "SW Tinsel": [
+    { "name": "Marquee",
+      "params": { "Pattern": "Theater Chase", "Palette": "Warm White", "Intensity": 0.3, "Speed": 0.2,
+                  "Lamps": 0.6, "Lamp Size": 0.5, "Glow": 0.45, "Glow Size": 0.35 } },
+    { "name": "Neon Sign",
+      "params": { "Pattern": "Solid", "Palette": "Colour 1", "Colour 1": 1.0, "Colour1_Green": 0.15, "Colour1_Blue": 0.55,
+                  "Lamps": 0.9, "Lamp Size": 1.0, "Glow": 0.75, "Glow Size": 0.55 } },
+    { "name": "Rainbow Rope",
+      "params": { "Pattern": "Colorwaves", "Palette": "Rainbow", "Speed": 0.2,
+                  "Lamps": 0.9, "Lamp Size": 1.0, "Glow": 0.5, "Glow Size": 0.4 } },
+    { "name": "Lights Over Clip",
+      "params": { "Background": "Dimmed Source", "Dim": 0.35 } }
+  ]
+}

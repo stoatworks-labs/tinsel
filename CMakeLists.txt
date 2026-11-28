@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Tinsel
-    VERSION 1.0.7
+    VERSION 1.0.8
     LANGUAGES CXX
 )
 
@@ -79,12 +79,21 @@ add_library(tinsel_core OBJECT
     source/Shaders.cpp
     source/Tinsel.h
     source/Tinsel.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(tinsel_core PUBLIC source)
 target_link_libraries(tinsel_core PUBLIC ffgl::sdk)
 target_compile_definitions(tinsel_core PUBLIC TINSEL_VERSION="${PROJECT_VERSION}")
 set_target_properties(tinsel_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Resolume's own preset menu: the XML in presets/arena is compiled in and written
+# into Resolume's Presets folder the first time Arena or Avenue loads the plugin.
+# See source/ArenaPresets.h. In anything else -- tinseltest, an OFX host -- it
+# writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(tinsel_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" TN01)
 
 # On Windows/Linux the SDK headers we include pull in <GL/glew.h>. The SDK links
 # GLEW privately, so consumers need it too for the include path (and for the

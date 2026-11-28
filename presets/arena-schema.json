@@ -1,0 +1,414 @@
+{
+  "SW Tinsel": {
+    "uid": "TN01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0,
+        "drywet": true
+      },
+      {
+        "name": "Detect On",
+        "type": "choice",
+        "options": [
+          "Alpha",
+          "Chroma",
+          "Luma",
+          "Luma or Alpha"
+        ],
+        "default": "Luma or Alpha",
+        "values": [
+          1.0,
+          2.0,
+          0.0,
+          3.0
+        ],
+        "default_value": 3.0
+      },
+      {
+        "name": "Sensitivity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.6000000238418579
+      },
+      {
+        "name": "Softness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Detail",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.15000000596046448
+      },
+      {
+        "name": "Thickness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Stability",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Layout",
+        "type": "choice",
+        "options": [
+          "Angle",
+          "Linear",
+          "Radial",
+          "Random",
+          "Spiral"
+        ],
+        "default": "Spiral",
+        "values": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          0.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Turns",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.07999999821186066
+      },
+      {
+        "name": "Direction",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Lamps",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.550000011920929
+      },
+      {
+        "name": "Lamp Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.44999998807907104
+      },
+      {
+        "name": "Reverse",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "Pattern",
+        "type": "choice",
+        "options": [
+          "Breathe",
+          "Chase",
+          "Colorwaves",
+          "Colour Loop",
+          "Colour Wipe",
+          "Comet",
+          "Dissolve",
+          "Fairy Lights",
+          "Fire Flicker",
+          "Glitter",
+          "Gradient",
+          "Larson Scanner",
+          "Meteor",
+          "Rainbow",
+          "Running Lights",
+          "Solid",
+          "Sparkle",
+          "Strobe",
+          "Theater Chase",
+          "Twinkle"
+        ],
+        "default": "Twinkle",
+        "values": [
+          15.0,
+          4.0,
+          18.0,
+          3.0,
+          10.0,
+          7.0,
+          17.0,
+          19.0,
+          14.0,
+          13.0,
+          1.0,
+          9.0,
+          8.0,
+          2.0,
+          6.0,
+          0.0,
+          12.0,
+          16.0,
+          5.0,
+          11.0
+        ],
+        "default_value": 11.0
+      },
+      {
+        "name": "Speed",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Intensity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Palette",
+        "type": "choice",
+        "options": [
+          "Colour 1",
+          "Colour 1 > 2",
+          "Candy Cane",
+          "Christmas",
+          "Cyberpunk",
+          "Fire",
+          "Forest",
+          "Frost",
+          "Gold",
+          "Magenta",
+          "Mono",
+          "Ocean",
+          "Party",
+          "Rainbow",
+          "Sunset",
+          "Warm White"
+        ],
+        "default": "Warm White",
+        "values": [
+          0.0,
+          1.0,
+          5.0,
+          4.0,
+          12.0,
+          8.0,
+          10.0,
+          7.0,
+          13.0,
+          14.0,
+          15.0,
+          9.0,
+          3.0,
+          2.0,
+          11.0,
+          6.0
+        ],
+        "default_value": 6.0
+      },
+      {
+        "name": "Spread",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4000000059604645
+      },
+      {
+        "name": "Colour 1",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Colour1_Green",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.7200000286102295
+      },
+      {
+        "name": "Colour1_Blue",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.36000001430511475
+      },
+      {
+        "name": "Colour 2",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.10000000149011612
+      },
+      {
+        "name": "Colour2_Green",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.550000011920929
+      },
+      {
+        "name": "Colour2_Blue",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Saturation",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.6669999957084656
+      },
+      {
+        "name": "Brightness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Source Tint",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Glow",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4000000059604645
+      },
+      {
+        "name": "Glow Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Background",
+        "type": "choice",
+        "options": [
+          "Black",
+          "Dimmed Source",
+          "Edges",
+          "Source",
+          "Transparent"
+        ],
+        "default": "Black",
+        "values": [
+          0.0,
+          2.0,
+          4.0,
+          1.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Dim",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Preset",
+        "type": "choice",
+        "options": [
+          "Custom",
+          "Candy Wipe",
+          "Christmas Chase",
+          "Cyber Larson",
+          "Fairy Frost",
+          "Fire Flicker",
+          "Ocean Breathe",
+          "Party Meteor",
+          "Warm Twinkle"
+        ],
+        "default": "Custom",
+        "values": [
+          0.0,
+          3.0,
+          2.0,
+          5.0,
+          8.0,
+          4.0,
+          6.0,
+          7.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Sync",
+        "type": "choice",
+        "options": [
+          "Free",
+          "Beat",
+          "Bar"
+        ],
+        "default": "Free",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Audio",
+        "type": "choice",
+        "options": [
+          "Local",
+          "Composition",
+          "External"
+        ],
+        "default": "Composition",
+        "values": [
+          2.0,
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Audio Level",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      }
+    ]
+  }
+}

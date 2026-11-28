@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Party Meteor" uniqueId="TN01" className="SW Tinsel">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Tinsel" type="DryWetEffect" uniqueTypeId="TN01" uniqueId="5971085413319" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Tinsel" type="FFGLEffect" uniqueTypeId="TN01" uniqueId="9687310210028" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Layout" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Turns" T="DOUBLE" default="0.07999999821186066" value="0.08">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Direction" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Lamps" T="DOUBLE" default="0.550000011920929" value="0.6">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Lamp Size" T="DOUBLE" default="0.44999998807907104" value="0.45">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <Param name="Reverse" T="BOOL" default="0" value="0"/>
+        <ParamChoice name="Pattern" T="FLOAT" default="11" value="8" storeChoices="0"/>
+        <ParamRange name="Speed" T="DOUBLE" default="0.25" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Intensity" T="DOUBLE" default="0.5" value="0.7">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Palette" T="FLOAT" default="6" value="3" storeChoices="0"/>
+        <ParamRange name="Spread" T="DOUBLE" default="0.4000000059604645" value="0.55">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Colour 1" T="DOUBLE" default="1" value="1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Colour1_Green" T="DOUBLE" default="0.7200000286102295" value="0.72">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Colour1_Blue" T="DOUBLE" default="0.36000001430511475" value="0.36">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Colour 2" T="DOUBLE" default="0.10000000149011612" value="0.1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Colour2_Green" T="DOUBLE" default="0.550000011920929" value="0.55">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Colour2_Blue" T="DOUBLE" default="1" value="1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Saturation" T="DOUBLE" default="0.6669999957084656" value="0.667">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Brightness" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Source Tint" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Glow" T="DOUBLE" default="0.4000000059604645" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Glow Size" T="DOUBLE" default="0.3499999940395355" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Background" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Dim" T="DOUBLE" default="0.25" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Preset" T="FLOAT" default="0" value="7" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="TN01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>
