@@ -4,11 +4,14 @@
 > (Anthropic), directed and reviewed by a human author. The pattern library is
 > verified numerically by an offline harness that drives the plugin's own class in
 > a headless GL context: it renders the shader at one pixel per lamp and compares
-> the readback against an independent C++ implementation, **527,100 comparisons
+> the readback against an independent C++ implementation, **1,807,200 comparisons
 > with zero disagreements** (see [Status](#status)). Both the macOS universal
-> bundle and the Windows x64 DLL build in CI. It's **never been loaded into
-> Resolume**, only compiled, rendered and measured offline. Check it in your own
-> rig before trusting it in a show.
+> bundle and the Windows x64 DLL build in CI. v1.0.8 has been loaded into Resolume
+> Arena 7.29 on macOS, where its presets were checked by Arena's own API, and
+> its shipped Windows build into Arena 7.27.1 on a Windows VM with software
+> rendering, where it passed the plugin-bench gate and its presets recall exactly
+> too. It hasn't been run against real footage in a show, so check it in your
+> own rig before trusting it in one.
 
 Finds the outlines in a clip and lights them like a string of LEDs, as an FFGL
 effect for [Resolume](https://resolume.com) Arena and Avenue. Point it at a logo
@@ -93,6 +96,43 @@ lamp blink.
 **Background → Edges** shows the mask on its own, which is how you actually set
 Sensitivity, Detail and Thickness. Judging a threshold through a layer of lamps
 and glow is guesswork.
+
+## Presets
+
+The **Preset** control at the bottom has eight looks: Warm Twinkle, Christmas Chase,
+Candy Wipe, Fire Flicker, Cyber Larson, Ocean Breathe, Party Meteor and Fairy Frost.
+
+From v1.0.8 they're also in **Resolume's own preset menu**, the dropdown at the top of
+the effect's panel, with four more the Preset control doesn't have:
+
+- **Marquee**: warm-white lamps stepping round the outline, every third one lit.
+- **Neon Sign**: a continuous pink tube with a wide glow.
+- **Rainbow Rope**: a continuous rope with the rainbow drifting along it.
+- **Lights Over Clip**: the default twinkle over the clip, dimmed, instead of over black.
+
+There's nothing to install. The first time Arena or Avenue loads Tinsel, it writes them
+into `Documents/Resolume Arena/Presets/Video Effects/SW Tinsel/` before Resolume reads
+that folder, so they're there on the first launch. They're ordinary Resolume presets.
+They leave the edge detection, Mix, Opacity, tempo sync and audio routing alone, because
+those belong to your artwork and your rig. Tinsel only replaces a preset it wrote and you
+haven't changed: edit one and yours stays, and delete one and it stays gone. Delete the
+whole folder to get them all back. Set `STOATWORKS_ARENA_PRESETS=off` to stop it writing
+anything.
+
+## Smooth on Resolume's clock
+
+Resolume's clock isn't small. Arena 7.29 on macOS reported 91,958 seconds to Tinsel this
+morning, and in **Beat** sync at 128 BPM that's 196,000 beats. Up to v1.0.7 Tinsel handed
+that to the GPU as a single float, which at that size can only move in steps of 1/64 of a
+beat. At 60 fps a frame is about 1/28 of a beat, so the patterns lurched forward two or
+three steps at a time, and after a week of uptime Twinkle froze outright.
+
+From v1.0.8 the clock stays in double precision on the CPU. The GPU only gets what's left
+after whole wraps of 100 cycles, plus a count of the wraps. Every fixed rate in the
+pattern library fits a whole number of times into 100, so those patterns can't see a wrap.
+The random time slots count on across it, and the lamps with rates of their own carry it
+forward. `tinseltest --late` drives the plugin's own clock at Arena's measured time and at
+ten days, and checks all three. The same check on v1.0.7's clock fails.
 
 ## What this release does not do
 
@@ -202,7 +242,9 @@ Verified by measurement on an M4 Max, macOS 26.4:
 
 | Check | Result |
 | --- | --- |
-| GLSL patterns vs C++ patterns | 20 patterns × 7 times × 5 intensities × 3 spreads × 251 lamps — **527,100 comparisons, 0 disagreements** |
+| GLSL patterns vs C++ patterns | 20 patterns × 8 times × 3 wrap counts × 5 intensities × 3 spreads × 251 lamps — **1,807,200 comparisons, 0 disagreements** |
+| Resolume's clock (`--late`) | at Arena's clock and at ten days, across a wrap: the clock the shader gets, 14 patterns against the phase reduced in double, no lamp jumping at the wrap. v1.0.7's raw clock fails it |
+| Arena presets | all 12 listed and recalled exactly in Arena 7.29 on macOS, and in Arena 7.27.1 on Windows |
 | No dead controls | all **31** parameters measurably change the picture |
 | Palette table | 16 rows, correct order, correct endpoints |
 | macOS binary | universal (`x86_64 arm64`), exports `plugMain` |
@@ -211,11 +253,18 @@ Verified by measurement on an M4 Max, macOS 26.4:
 
 Run it yourself with `tools/verify.sh`.
 
-**Not done yet:** it's never been loaded into Resolume. The OpenFX build has only
-been run as a tool on Resolve's Fusion page (DaVinci Resolve Studio 21.1 on macOS,
-MediaIn → Tinsel → MediaOut, 2026-10-04), from v1.0.7, which fixed every render
-failing there. It's never been run on Resolve's other pages, or in Vegas, Nuke or
-Natron. The OpenFX plugin *is* built for Linux and proven to load on Rocky 8 in CI.
+**In Resolume:** v1.0.8 in Arena 7.29 on macOS, where all twelve presets are listed and
+recall exactly. The shipped Windows build ran in Arena 7.27.1 on a Windows VM with software
+rendering, through the plugin-bench gate: 9 checks passed, none failed, and 2 were skipped (the
+two audio controls, which the VM has no sound device for, and Stability, which can't act
+on a still picture). 31 controls moved the picture there. Direction and Reverse moved it
+by less than the VM's noise, so the gate left them inconclusive. The twelve presets
+recall exactly there too. Nobody has yet watched it on real footage in a show, or
+on a Windows graphics driver. The OpenFX build has only been run as a tool on Resolve's
+Fusion page (DaVinci Resolve Studio 21.1 on macOS, MediaIn → Tinsel → MediaOut,
+2026-10-04), from v1.0.7, which fixed every render failing there. It's never been run on
+Resolve's other pages, or in Vegas, Nuke or Natron. The OpenFX plugin *is* built for Linux
+and proven to load on Rocky 8 in CI.
 See [AGENTS.md](AGENTS.md) for the full list of what's assumed rather than
 measured, and for the traps.
 

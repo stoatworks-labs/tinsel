@@ -19,15 +19,19 @@ a shooting star, and neither is the other with a different colour on it.
 
 > **Before you rely on this:** the pattern library is verified numerically. It exists twice, once
 > in C++ and once in GLSL, and an offline harness runs the shader at one pixel per lamp and
-> compares the result against the C++: **527,100 comparisons with zero disagreements**. All 31
+> compares the result against the C++: **1,807,200 comparisons with zero disagreements**. All 31
 > controls are separately confirmed to change the picture. Both the macOS universal bundle and the
 > Windows x64 DLL build in CI.
 >
-> Still open: it's **never been loaded into Resolume**. Everything about how the controls
-> *present* in the host is untested: whether the Colour 1 and Colour 2 triples show as swatches,
-> and whether five groups of 31 controls read sensibly in the inspector. Render cost has only been
-> measured in the offline harness on an M4 Max: 0.55 ms a frame at 1080p, 2.36 ms at 4K. Try it on
-> a spare layer before you put it in a show.
+> **It's been loaded into Resolume:** v1.0.8 in Arena 7.29 on macOS, where all twelve presets are
+> listed and recall exactly, and the shipped Windows build in Arena 7.27.1 on a Windows VM with
+> software rendering, where it passed the plugin-bench gate and the presets recall exactly too. It
+> hasn't been run on real footage in a show, or on a Windows graphics driver. Render cost has only been measured in the offline harness on an M4 Max:
+> 0.56 ms a frame at 1080p, 2.4 ms at 4K. Try it on a spare layer before you put it in a show.
+>
+> It's released at **v1.0.8**, which adds presets to Resolume's own menu and makes the patterns
+> run smoothly on Resolume's clock in **Beat** and **Bar** sync. Before that they stuttered once
+> Resolume had been running a while. See *If it looks wrong*.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
 
@@ -239,6 +243,44 @@ arriving on top of whatever's already there. **Glow Size** sets how far it sprea
 
 ---
 
+## Presets
+
+There are two places to pick a look from.
+
+The **Preset** control, at the bottom of Tinsel's own controls, has the eight factory looks.
+Picking one sets the layout, pattern, palette and output controls together. It leaves the edge
+controls (**Detect On** through **Stability**) and **Mix** alone, because those are tuned to your
+artwork. Move any control it set and Preset goes back to **Custom**.
+
+From v1.0.8 the same eight, plus four more, are also in **Resolume's own preset menu**, the
+dropdown at the top of the effect's panel:
+
+| Preset | What it is |
+| --- | --- |
+| **Warm Twinkle** | warm-white lamps twinkling on the default spiral: the plugin's own defaults |
+| **Christmas Chase** | red and green running round the string |
+| **Candy Wipe** | red and white stripes wiping along the run |
+| **Fire Flicker** | every lamp a small flame, with a big soft glow |
+| **Cyber Larson** | a neon eye sweeping back and forth, on the **Linear** layout |
+| **Ocean Breathe** | the whole string breathing in sea colours |
+| **Party Meteor** | meteors streaking through party colours |
+| **Fairy Frost** | frost-blue fairy lights, barely moving |
+| **Marquee** | warm-white lamps stepping round the outline, every third one lit, like a theatre sign |
+| **Neon Sign** | a continuous pink tube with a wide glow. Change **Colour 1** for another colour of neon |
+| **Rainbow Rope** | a continuous rope with the rainbow drifting along it |
+| **Lights Over Clip** | the default twinkle over the clip, dimmed, instead of over black |
+
+The menu ones also leave **Opacity**, **Sync** and the audio routing as they are. There's nothing
+to install: the first time Arena or Avenue loads Tinsel, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Tinsel/` (Avenue's folder in Avenue) before
+Resolume reads it, so they're there on the first launch. They're ordinary Resolume presets: save
+your own next to them in the same menu. Tinsel only replaces a preset it wrote and you haven't
+changed. If you edit one, your version stays. If you delete one, it stays deleted. Delete the whole
+folder to get them all back. To stop Tinsel writing anything, set the environment variable
+`STOATWORKS_ARENA_PRESETS` to `off` before starting Resolume.
+
+---
+
 ## If it looks wrong
 
 **Nothing happens at all.** Check **Background → Edges** first. If the mask is black, the detector
@@ -256,6 +298,17 @@ is the detector finding texture rather than shape.
 
 **It looks like a glowing line, not lamps.** **Lamp Size** is past half the lamp spacing. Turn it
 down, or raise **Lamps**.
+
+**In Beat or Bar sync, the patterns stutter or stand still.** That was v1.0.7 and earlier.
+Resolume's clock counts from long before you opened it: Arena on macOS sends tens of thousands of
+seconds. Older versions handed that to the GPU as a single number it couldn't hold precisely,
+and the patterns moved in visible steps, or stopped altogether after a few days of uptime.
+Update to v1.0.8. **Free** sync was mostly unaffected, because it counts from when the effect was
+added.
+
+**There are no Tinsel presets in Resolume's menu.** They arrive with v1.0.8, and Resolume reads its
+preset folder only when it starts. Restart Resolume once after installing. If they're still
+missing, check that `STOATWORKS_ARENA_PRESETS` isn't set to `off`.
 
 **A chase doesn't follow my logo's outline.** It can't in this version, I'm afraid. The strip
 is a *field* across the frame, not a traced contour, so a chase climbs the shape

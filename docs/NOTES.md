@@ -48,3 +48,19 @@ than argued). Tinsel was one of four plugins the load test caught failing with
 Siblings and shared patterns: [asciify](https://github.com/stoatworks-labs/asciify/blob/main/docs/NOTES.md) (`asciify`) style repo layout,
 [old cathode](https://github.com/stoatworks-labs/old-cathode/blob/main/docs/NOTES.md) (`old-cathode`), [porthole](https://github.com/stoatworks-labs/porthole/blob/main/docs/NOTES.md) (`porthole`), [ffgl sdk bugs](https://github.com/stoatworks-labs/fleet-notes/blob/main/notes/reference_ffgl_sdk_bugs.md).
 New traps found here are in [ffgl sdk bugs](https://github.com/stoatworks-labs/fleet-notes/blob/main/notes/reference_ffgl_sdk_bugs.md).
+
+## 2026-11-28: v1.0.8, Resolume's clock and Arena presets
+
+- **Beat and Bar sync stuttered on Resolume's clock.** Arena on macOS sends the
+  machine's clock, 88,113 s a minute after launch and 91,958 s three hours later,
+  and 1.0.7 sent the phase to the shader as a float: 196,000 beats at 128 BPM moves
+  in 1/64-beat steps, and at ten days Twinkle froze. Fixed by `SplitPhase` (time
+  wrapped at 100 cycles plus the wrap count) and checked by `tinseltest --late`,
+  whose raw-clock negative fails. See the ☠️ trap at the top of AGENTS.md.
+- **Twelve presets in Resolume's own menu**: the eight factory rows and Marquee,
+  Neon Sign, Rainbow Rope and Lights Over Clip. Recalled exactly in Arena 7.29 on
+  macOS, and in Arena 7.27.1 on win-lab, where the plugin-bench gate passed (31
+  controls live; Direction and Reverse inconclusive under the VM's noise).
+- **Option values are not option positions.** Tinsel's option lists are declared
+  alphabetically; Arena stores the enum value. The table script maps by value.
+

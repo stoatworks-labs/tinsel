@@ -65,6 +65,32 @@ replaces `stripCoordinate()` and nothing else moves.
 
 Ordered by how much time they will cost you.
 
+### ☠️ Resolume's clock is huge: never hand it to a shader raw
+
+Arena's `SetTime` is not seconds since launch. On macOS, Arena 7.29 sent
+88,113 s a minute after it started and 91,958 s three hours later. That's the
+machine's clock, not the composition's, so it never resets. In **Beat** sync the phase is
+`bars × 4 × speed`, about 196,000 at 128 BPM, and a float there moves in steps
+of 1/64 of a cycle. 1.0.7 sent `static_cast< float >( phase )` to the shader:
+every frame landed two or three steps on, and at ten days of uptime Twinkle stood
+still. The harness clock starts at zero, so nothing offline saw it.
+
+The rule since 1.0.8: the phase lives in **double** on the CPU, and the shader
+gets `SplitPhase( phase )`, which is the time left after whole wraps of
+`kWrap` (100) and the count of those wraps (`Epoch`). Anything new in the
+effect library has to survive a wrap:
+
+- a fixed rate `r` needs `100 * r` to be a whole number (1, 0.5, 0.1, 0.6,
+  0.4 and 0.25 all do);
+- a random time slot goes through `slotAt( t, epoch, perCycle )`, which counts
+  slots across wraps, so a wrap is just the next slot;
+- a rate of the lamp's own goes through `cyclesAt( t, epoch, rate )`;
+- a sine takes one turn, `sin( kTau * fract( x ) )`.
+
+`tinseltest --late` drives the plugin's own clock and Beat sync at Arena's
+measured clock and at ten days, across a wrap, and `--late-negative` (the raw
+clock) has to fail. Run both after touching anything time-driven.
+
 **`ScopedFBOBinding` does not restore the viewport.** It restores the
 framebuffer binding and only that (SDK `b1afaf9`, `FFGLScopedFBOBinding.cpp`).
 So every pass's `ResizeViewPort()` leaks into the pass after it, and the
@@ -255,14 +281,27 @@ perfectly and prove nothing.
 
 **Verified, by measurement, on this machine (M4 Max, macOS 26.4):**
 
-- **The GPU computes the effects the C++ predicts.** 20 effects × 7 times × 5
-  intensities × 3 spreads × 251 lamps = **527,100 comparisons, zero
-  disagreements** past 5e-4. The largest honest difference is 3.45e-5, in Chase
-  at t=41, which is a `smoothstep` whose argument has lost a few bits to the
-  size of the time value. The tolerance exists because the GLSL spec allows 3
-  ulp for `exp` and gives `sin` no accuracy requirement at all — it is not loose
-  enough to hide a wrong branch, and the one real defect it has caught showed up
-  as a difference of exactly 1.0.
+- **The GPU computes the effects the C++ predicts.** 20 effects × 8 times × 3
+  wrap counts × 5 intensities × 3 spreads × 251 lamps = **1,807,200
+  comparisons, zero disagreements** past 1e-3. The largest honest difference is
+  3.7e-4, in Twinkle at Intensity 0 just short of the wrap: the GPU fuses
+  `t * rate + r` into one rounding where the C++ does two, and Twinkle's
+  threshold at Intensity 0 is a `smoothstep` 0.02 wide that multiplies the
+  difference by 75. (Until 1.0.8 the times stopped at 41, the largest was
+  3.45e-5 and the tolerance 5e-4.) The tolerance exists because the GLSL spec
+  allows 3 ulp for `exp` and gives `sin` no accuracy requirement at all — it is
+  not loose enough to hide a wrong branch, and the one real defect it has
+  caught showed up as a difference of exactly 1.0.
+- **The patterns survive Resolume's clock** (`tinseltest --late`). The plugin's
+  own clock and Beat sync, driven for 40 frames at Arena's measured 88,150 s
+  (Speed 1) and at ten days (Speed 4), each crossing a wrap: the shader's time
+  stays inside 0..100 and matches the double phase to 4e-6; the 14 patterns
+  that repeat every 20 cycles match the same pattern given the phase reduced in
+  double (0 of 281,120 lamps out by more than 2e-3); and Twinkle, Fire Flicker
+  and Fairy Lights never step further in a frame than they do early on. That
+  last check is proven to see a seam: with the wrap count dropped, all six
+  Speed 1 runs jump. On the raw clock, 1.0.7's, 77,077 lamps are out at
+  Arena's clock and Twinkle doesn't move at all at ten days.
 - **No dead controls.** All **31** parameters measurably change the picture,
   including the conditional ones, each with the context that makes it mean
   anything (`tools/sweep.py`). `Stability` needs `--noise`, because on a still
@@ -303,11 +342,15 @@ perfectly and prove nothing.
 
 **Assumed, or not yet done:**
 
-- **Never loaded into Resolume.** Everything here was compiled, rendered and
-  measured offline against the real plugin class in a headless GL context.
-  Nothing has driven the host. How the parameters *present* — whether the
-  Colour 1/2 triples show as swatches, whether five groups read sensibly in the
-  inspector, whether 31 controls is too many in practice — is untested.
+- **Loaded into Resolume by REST, not watched by a person.** v1.0.8 in Arena
+  7.29 on macOS: every preset listed and recalled exactly by
+  `arena_presets.py check`, and a contact sheet of all twelve rendered through
+  Arena on a test card. On Windows, the shipped DLL in Arena 7.27.1 on win-lab
+  (llvmpipe) through `plugin-bench/arena/gate.sh tinsel`: 9 pass, 0 fail, 2 skip
+  (audio; Stability, inert on a still); 31 controls live, Direction and Reverse
+  inconclusive under the VM's noise floor (15.7 levels at the defaults, from the
+  twinkle). `arena_presets.py check --port 18080`: all twelve recall exactly. Nobody has watched it on real footage, or
+  judged whether five groups of 31 controls read sensibly in the inspector.
 - **The OpenFX plugin is built and load-tested on Linux.** The `linux-ofx` job
   builds it in an AlmaLinux 8 container with `TINSEL_BUILD_FFGL=OFF` -- the
   FFGL SDK has no Linux path and its `find_package(GLEW REQUIRED)` would fail
@@ -334,6 +377,31 @@ offline-harness shape and `sweep.py` all come from **porthole**, **old-cathode**
 and **asciify**, which are the other FFGL effects in the fleet. The `--pipe`
 frame format and the `--script` cue file are identical across all of them on
 purpose, so one build script can film any of them.
+
+## Arena presets
+
+Resolume's own preset menu, separate from the Preset control and added in
+1.0.8. `presets/arena.json` is generated from `source/Presets.h` by
+`tools/arena_presets_table.py`, so the eight factory rows are the same in both
+places and each Arena preset also sets the plugin's Preset choice to its name.
+Four more live in `presets/arena-extra.json`. The XML under `presets/arena/`
+is built from that by the stoatworks-backend `resolume-presets` kit, compiled
+in by `cmake/ArenaPresets.cmake`, and written into Resolume's Presets folder by
+`source/ArenaPresets.cpp` from the constructor. All three files are vendored
+from the kit: change them there and `sync.sh`, never here.
+
+**The option lists are alphabetical, the stored values are not.** Tinsel
+declares each option list alphabetically and each option keeps its enum value
+(see Tinsel.cpp), and Arena stores the value. So the table script looks a
+row's number up in `presets/arena-schema.json`'s `values`, never as a position
+in `options`. Done by position, Christmas Chase would have been Colour 1 > 2
+on a Breathe. The Preset choice is checked the same way: row N must be stored as
+N.
+
+Presets leave alone what Presets.h leaves alone (the Detection group, Mix),
+plus Arena's Opacity, Sync and the audio routing. After changing either JSON
+file: `tools/arena_presets_table.py`, then `arena_presets.py build .`, then
+`verify.sh` checks both are current.
 
 ## Factory presets
 
